@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🏇 レースデータ更新モニター</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Noto Sans JP', -apple-system, sans-serif;
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  min-height: 100vh;
+  padding: 20px 12px;
+  color: #1e293b;
+}
+.container { max-width: 800px; margin: 0 auto; }
+
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.header h1 { font-size: 20px; color: #f1f5f9; display: flex; align-items: center; gap: 8px; }
+.header .sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+.header .btns { display: flex; gap: 6px; }
+.btn {
+  padding: 6px 12px; border-radius: 6px; border: 1px solid #334155;
+  background: #1e293b; color: #e2e8f0; font-size: 12px; cursor: pointer;
+  font-family: inherit; font-weight: 500;
+}
+.btn.active { background: #1e40af; }
+.btn:hover { opacity: 0.8; }
+
+.card {
+  background: #fff; border-radius: 12px; padding: 18px;
+  margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+.card h2 {
+  font-size: 14px; font-weight: 700; color: #1e293b;
+  margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0;
+}
+
+/* ===== プロセスカード ===== */
+.proc-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.proc-card {
+  border-radius: 10px; padding: 14px 16px;
+  border-left: 4px solid #cbd5e1;
+  background: #f8fafc;
+  transition: all 0.3s;
+}
+.proc-card.st-running { border-left-color: #f59e0b; background: #fffbeb; }
+.proc-card.st-waiting { border-left-color: #3b82f6; background: #eff6ff; }
+.proc-card.st-completed { border-left-color: #10b981; background: #ecfdf5; }
+.proc-card.st-error { border-left-color: #ef4444; background: #fef2f2; }
+.proc-card.st-stopped { border-left-color: #94a3b8; background: #f8fafc; }
+
+.proc-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.proc-icon { font-size: 22px; width: 32px; text-align: center; }
+.proc-name { font-weight: 700; font-size: 14px; flex: 1; }
+.proc-time { font-size: 10px; color: #94a3b8; }
+
+.proc-body { display: flex; align-items: center; gap: 10px; }
+.proc-detail { flex: 1; }
+.proc-task { font-size: 12px; color: #475569; margin-bottom: 4px; }
+.proc-task:empty { display: none; }
+.proc-meta {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  font-size: 11px; color: #94a3b8;
+}
+.proc-meta .tag {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 7px; border-radius: 4px; background: rgba(0,0,0,0.04);
+}
+
+.proc-progress {
+  width: 80px; height: 6px; background: #e2e8f0; border-radius: 3px;
+  overflow: hidden; flex-shrink: 0;
+}
+.proc-progress .fill {
+  height: 100%; border-radius: 3px; transition: width 0.5s;
+  background: #3b82f6;
+}
+.proc-card.st-completed .proc-progress .fill { background: #10b981; }
+.proc-card.st-running .proc-progress .fill { background: #f59e0b; }
+
+@keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+.pulse-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  display: inline-block; margin-right: 4px; vertical-align: middle;
+}
+.pulse-dot.running { background: #f59e0b; animation: pulse 1.5s ease-in-out infinite; }
+.pulse-dot.waiting { background: #3b82f6; }
+.pulse-dot.completed { background: #10b981; }
+.pulse-dot.error { background: #ef4444; animation: pulse 1s ease-in-out infinite; }
+.pulse-dot.stopped { background: #94a3b8; }
+
+/* ===== 共通部品 ===== */
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stat-box {
+  background: #f8fafc; border-radius: 10px; padding: 12px; text-align: center;
+}
+.stat-box .label {
+  font-size: 10px; color: #94a3b8; margin-bottom: 6px;
+  text-transform: uppercase; letter-spacing: 1px;
+}
+.stat-box .value { font-size: 17px; font-weight: 700; color: #1e293b; }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600;
+  white-space: nowrap;
+}
+.badge.running { color: #f59e0b; background: #fef3c7; }
+.badge.success { color: #10b981; background: #d1fae5; }
+.badge.error { color: #ef4444; background: #fee2e2; }
+.badge.waiting { color: #6b7280; background: #f3f4f6; }
+.badge.completed { color: #10b981; background: #d1fae5; }
+.badge.skipped { color: #8b5cf6; background: #ede9fe; }
+.badge.stopped { color: #94a3b8; background: #f1f5f9; }
+
+.script-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px; border-radius: 8px; border: 1px solid #e2e8f0;
+  margin-bottom: 6px; transition: all 0.3s;
+}
+.script-row.running { background: #fffbeb; border-color: #fde68a; }
+.script-row .icon { font-size: 18px; width: 26px; text-align: center; }
+.script-row .info { flex: 1; }
+.script-row .info .name { font-weight: 600; font-size: 13px; }
+.script-row .info .detail { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.script-row .time { font-size: 11px; color: #94a3b8; min-width: 55px; text-align: right; }
+
+.venue-section { margin-bottom: 16px; }
+.venue-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.venue-header .name { font-weight: 700; font-size: 14px; }
+.venue-header .count { font-size: 12px; color: #64748b; }
+.progress-bar {
+  height: 5px; background: #e2e8f0; border-radius: 3px;
+  margin-bottom: 10px; overflow: hidden;
+}
+.progress-bar .fill { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+.race-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 5px;
+}
+.race-cell {
+  text-align: center; padding: 7px 3px; border-radius: 6px;
+  font-size: 11px; font-weight: 600;
+}
+.race-cell .r-icon { font-size: 14px; }
+.race-cell .r-name { margin-top: 2px; }
+.race-cell .r-time { font-size: 9px; font-weight: 400; opacity: 0.7; }
+
+.log-area {
+  max-height: 300px; overflow-y: auto;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7;
+  background: #0f172a; border-radius: 8px; padding: 14px; color: #cbd5e1;
+}
+.log-area .ts { color: #475569; }
+.log-area .lv-INFO { color: #3b82f6; }
+.log-area .lv-WARNING { color: #f59e0b; }
+.log-area .lv-ERROR { color: #ef4444; }
+.log-area .lv-SUCCESS { color: #10b981; }
+.log-area .src-odds { color: #a78bfa; }
+.log-area .src-results { color: #f472b6; }
+.log-area .src-scheduler { color: #38bdf8; }
+
+.no-data { text-align: center; padding: 30px; color: #94a3b8; }
+.no-data .icon { font-size: 40px; margin-bottom: 8px; }
+
+@media (max-width: 600px) {
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .race-grid { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); }
+  .proc-progress { width: 60px; }
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <div>
+      <h1>🏇 レースデータ更新モニター</h1>
+      <div class="sub" id="refreshInfo"></div>
+    </div>
+    <div class="btns">
+      <button class="btn active" id="btnAuto" onclick="toggleAuto()">⏸ 自動更新ON</button>
+      <button class="btn" onclick="fetchAll()">🔄 更新</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>プロセス状況</h2>
+    <div id="processStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>スケジューラー</h2>
+    <div id="schedulerStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>スクリプト実行状況</h2>
+    <div id="scriptStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>レース更新状況</h2>
+    <div id="raceProgress"></div>
+  </div>
+
+  <div class="card">
+    <h2>実行ログ</h2>
+    <div id="logViewer"></div>
+  </div>
+</div>
+
+<script>
+const SB_URL = "https://bjghrcagqvfdthgbedrf.supabase.co/rest/v1";
+const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJqZ2hyY2FncXZmZHRoZ2JlZHJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM0MTYzNDEsImV4cCI6MjA3ODk5MjM0MX0.g5kZXllm2SjZ1VBUawNRIz0JHCtZoD4lhJp2qYzCZng";
+const HEADERS = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` };
+
+let autoRefresh = true;
+let intervalId = null;
+
+const STATUS_MAP = {
+  running:   { icon: "⚡", label: "実行中" },
+  success:   { icon: "✅", label: "完了" },
+  completed: { icon: "✅", label: "完了" },
+  error:     { icon: "❌", label: "エラー" },
+  waiting:   { icon: "⏳", label: "待機中" },
+  skipped:   { icon: "⏭️", label: "スキップ" },
+  stopped:   { icon: "⏹", label: "停止" },
+};
+
+function getS(s) { return STATUS_MAP[s] || STATUS_MAP.stopped; }
+
+function timeAgo(d) {
+  if (!d) return "";
+  const diff = (Date.now() - new Date(d).getTime()) / 1000;
+  if (diff < 0) return "直前";
+  if (diff < 60) return Math.floor(diff) + "秒前";
+  if (diff < 3600) return Math.floor(diff/60) + "分前";
+  if (diff < 86400) return Math.floor(diff/3600) + "時間前";
+  return Math.floor(diff/86400) + "日前";
+}
+
+function badge(status) {
+  const s = getS(status);
+  return `<span class="badge ${status || 'stopped'}">${s.icon} ${s.label}</span>`;
+}
+
+async function sbFetch(table, q="") {
+  try {
+    const r = await fetch(`${SB_URL}/${table}?${q}`, { headers: HEADERS });
+    return r.ok ? await r.json() : [];
+  } catch { return []; }
+}
+
+async function fetchAll() {
+  const [sched, scripts, races, logs, procs] = await Promise.all([
+    sbFetch("scheduler_status", "select=*&order=updated_at.desc&limit=1"),
+    sbFetch("scheduler_scripts", "select=*&order=sort_order.asc,updated_at.desc"),
+    sbFetch("scheduler_races", "select=*&order=venue.asc,race_num.asc"),
+    sbFetch("scheduler_logs", "select=*&order=created_at.desc&limit=50"),
+    sbFetch("process_status", "select=*&order=process_id.asc"),
+  ]);
+
+  renderProcesses(procs);
+  renderScheduler(sched[0] || null);
+  renderScripts(scripts);
+  renderRaces(races);
+  renderLogs(logs);
+
+  document.getElementById("refreshInfo").textContent =
+    `最終取得: ${new Date().toLocaleTimeString("ja-JP")}` + (autoRefresh ? " · 10秒自動更新" : "");
+}
+
+/* ===== プロセス状況 ===== */
+const PROC_CFG = {
+  scheduler: { icon: "📋", name: "データ更新スケジューラー", desc: "TARGET JV → 分割 → 指数 → JSON → Supabase" },
+  odds:      { icon: "📊", name: "オッズ取得", desc: "JRA公式からオッズをスクレイピング" },
+  results:   { icon: "🏆", name: "レース結果取得", desc: "JRA公式からレース結果をスクレイピング" },
+};
+
+function renderProcesses(procs) {
+  const el = document.getElementById("processStatus");
+  if (!procs || !procs.length) {
+    el.innerHTML = `<div class="no-data"><div class="icon">📡</div>プロセスデータなし<br><small>process_statusテーブルにデータが書き込まれると表示されます</small></div>`;
+    return;
+  }
+
+  el.innerHTML = `<div class="proc-grid">${procs.map(p => {
+    const cfg = PROC_CFG[p.process_id] || { icon: "⚙️", name: p.process_name, desc: "" };
+    const st = p.status || "stopped";
+
+    const tags = [];
+    if (p.mode === "high_freq") tags.push("🔥 高頻度");
+    else if (p.mode === "low_freq") tags.push("📉 低頻度");
+    if (p.total_races > 0) tags.push(`${p.completed_races || 0}/${p.total_races} レース`);
+    if (p.failed_races > 0) tags.push(`❌ ${p.failed_races}件失敗`);
+    if (p.next_event) tags.push(`次: ${p.next_event}`);
+    if (p.next_event_time) tags.push(`⏰ ${p.next_event_time}`);
+
+    const hasProg = p.total_races > 0;
+    const pct = hasProg ? Math.round((p.completed_races || 0) / p.total_races * 100) : 0;
+
+    return `<div class="proc-card st-${st}">
+      <div class="proc-top">
+        <div class="proc-icon">${cfg.icon}</div>
+        <div class="proc-name">${cfg.name}</div>
+        ${badge(st)}
+        <div class="proc-time">${timeAgo(p.updated_at)}</div>
+      </div>
+      <div class="proc-body">
+        <div class="proc-detail">
+          <div class="proc-task">
+            <span class="pulse-dot ${st}"></span>
+            ${p.current_task || cfg.desc}
+          </div>
+          <div class="proc-meta">
+            ${tags.map(t => `<span class="tag">${t}</span>`).join("")}
+          </div>
+        </div>
+        ${hasProg ? `<div class="proc-progress"><div class="fill" style="width:${pct}%"></div></div>` : ""}
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+/* ===== スケジューラー ===== */
+function renderScheduler(s) {
+  const el = document.getElementById("schedulerStatus");
+  if (!s) {
+    el.innerHTML = `<div class="no-data"><div class="icon">📡</div>スケジューラー未接続<br><small>データがSupabaseに書き込まれると自動表示されます</small></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="stat-grid">
+    <div class="stat-box"><div class="label">ステータス</div><div class="value">${badge(s.status)}</div></div>
+    <div class="stat-box"><div class="label">次回実行</div><div class="value">${s.next_exec_time || "—"}</div></div>
+    <div class="stat-box"><div class="label">成功/失敗</div><div class="value">${s.successful_runs||0} / ${s.failed_runs||0}</div></div>
+    <div class="stat-box"><div class="label">最終更新</div><div class="value">${timeAgo(s.updated_at)}</div></div>
+  </div>`;
+}
+
+/* ===== スクリプト実行状況 ===== */
+function renderScripts(scripts) {
+  const el = document.getElementById("scriptStatus");
+  if (!scripts.length) { el.innerHTML = `<div class="no-data">スクリプトデータなし</div>`; return; }
+
+  const latest = {};
+  scripts.forEach(s => {
+    const key = s.script_name;
+    if (!latest[key] || new Date(s.updated_at) > new Date(latest[key].updated_at)) latest[key] = s;
+  });
+
+  el.innerHTML = Object.values(latest).sort((a,b) => (a.sort_order||0) - (b.sort_order||0)).map(s => {
+    const st = getS(s.status);
+    return `<div class="script-row ${s.status === 'running' ? 'running' : ''}">
+      <div class="icon">${st.icon}</div>
+      <div class="info">
+        <div class="name">${s.description || s.script_name}</div>
+        <div class="detail">${s.script_name}${s.execution_time ? ` · ${s.execution_time.toFixed(1)}秒` : ""}</div>
+      </div>
+      ${badge(s.status)}
+      <div class="time">${timeAgo(s.updated_at)}</div>
+    </div>`;
+  }).join("");
+}
+
+/* ===== レース更新状況 ===== */
+function renderRaces(races) {
+  const el = document.getElementById("raceProgress");
+  if (!races.length) { el.innerHTML = `<div class="no-data">レースデータなし</div>`; return; }
+
+  const venues = {};
+  races.forEach(r => {
+    const v = r.venue || "不明";
+    if (!venues[v]) venues[v] = [];
+    venues[v].push(r);
+  });
+
+  el.innerHTML = Object.entries(venues).map(([venue, vr]) => {
+    const done = vr.filter(r => r.status === "success").length;
+    const pct = vr.length ? (done / vr.length * 100) : 0;
+    const barColor = pct === 100 ? "#10b981" : "#3b82f6";
+
+    const cells = vr.sort((a,b) => (a.race_num||0) - (b.race_num||0)).map(r => {
+      const rs = getS(r.status);
+      const cls = r.status || "waiting";
+      const rNum = r.race_name?.match(/\d+R/)?.[0] || r.race_name;
+      return `<div class="race-cell badge ${cls}" title="${r.race_name} ${r.start_time||""} - ${rs.label}">
+        <div class="r-icon">${rs.icon}</div>
+        <div class="r-name">${rNum}</div>
+        <div class="r-time">${r.start_time || ""}</div>
+      </div>`;
+    }).join("");
+
+    return `<div class="venue-section">
+      <div class="venue-header">
+        <span class="name">🏇 ${venue}</span>
+        <span class="count">${done}/${vr.length} 完了</span>
+      </div>
+      <div class="progress-bar"><div class="fill" style="width:${pct}%;background:${barColor}"></div></div>
+      <div class="race-grid">${cells}</div>
+    </div>`;
+  }).join("");
+}
+
+/* ===== 実行ログ ===== */
+function renderLogs(logs) {
+  const el = document.getElementById("logViewer");
+  if (!logs.length) { el.innerHTML = `<div class="no-data">ログなし</div>`; return; }
+
+  el.innerHTML = `<div class="log-area">${logs.map(l => {
+    const lv = l.level || "INFO";
+    const msg = l.message || "";
+    let srcClass = "src-scheduler";
+    if (msg.startsWith("[オッズ]")) srcClass = "src-odds";
+    else if (msg.startsWith("[結果]")) srcClass = "src-results";
+    return `<div><span class="ts">${l.timestamp || ""}</span> <span class="lv-${lv}" style="font-weight:600">[${lv}]</span> <span class="${srcClass}">${msg}</span></div>`;
+  }).join("")}</div>`;
+}
+
+/* ===== UI制御 ===== */
+function toggleAuto() {
+  autoRefresh = !autoRefresh;
+  const btn = document.getElementById("btnAuto");
+  btn.textContent = autoRefresh ? "⏸ 自動更新ON" : "▶ 自動更新OFF";
+  btn.className = autoRefresh ? "btn active" : "btn";
+  if (autoRefresh) startInterval(); else stopInterval();
+}
+
+function startInterval() { stopInterval(); intervalId = setInterval(fetchAll, 10000); }
+function stopInterval() { if (intervalId) { clearInterval(intervalId); intervalId = null; } }
+
+fetchAll();
+startInterval();
+</script>
+</body>
+</html>
